@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate seven platform source layouts
+    name: Validate eight platform source layouts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
           case '${{ matrix.generation }}' in
             old) targets=(1.19.2-forge 1.20.1-forge) ;;
             1.21.X) targets=(1.21.1-neoforge 1.21.11-neoforge) ;;
-            26.X) targets=(26.1.2-neoforge 26.2-neoforge 26.3-neoforge) ;;
+            26.X) targets=(26.1.2-neoforge 26.2-neoforge 26.3-neoforge 26.3-fabric) ;;
           esac
           version=$(sed -n 's/^common.mod.version=//p' build-config/common.properties | tr -d '\r')
           archive=$(sed -n 's/^common.mod.archive_name=//p' build-config/common.properties | tr -d '\r')

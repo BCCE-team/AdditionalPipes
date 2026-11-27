@@ -61,7 +61,7 @@ jobs:
             echo "::error::Release tag '$RELEASE_TAG' must match common.mod.version '$expected'."
             exit 1
           fi
-          expected_targets='1.19.2-forge,1.20.1-forge,1.21.1-neoforge,1.21.11-neoforge,26.1.2-neoforge,26.2-neoforge,26.3-neoforge'
+          expected_targets='1.19.2-forge,1.20.1-forge,1.21.1-neoforge,1.21.11-neoforge,26.1.2-neoforge,26.2-neoforge,26.3-neoforge,26.3-fabric'
           actual_targets="$(sed -n 's/^targets=//p' build-config/targets.properties | tr -d '\r')"
           if [[ "$actual_targets" != "$expected_targets" ]]; then
             echo "::error::Update publish.yml to match build-config/targets.properties: $actual_targets"
@@ -130,7 +130,7 @@ jobs:
             targets: '1.21.1-neoforge,1.21.11-neoforge'
           - generation: 26.X
             java: '25'
-            targets: '26.1.2-neoforge,26.2-neoforge,26.3-neoforge'
+            targets: '26.1.2-neoforge,26.2-neoforge,26.3-neoforge,26.3-fabric'
     steps:
       - name: Checkout tagged Additional Pipes sources
         uses: actions/checkout@v4
@@ -184,7 +184,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish seven targets sequentially
+    name: Publish eight targets sequentially
     needs: [metadata, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -208,13 +208,13 @@ jobs:
           name: additional-pipes-release-26.X
           path: release
 
-      - name: Verify complete seven-target release before publishing
+      - name: Verify complete eight-target release before publishing
         shell: bash
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          for target in 1.19.2-forge 1.20.1-forge 1.21.1-neoforge 1.21.11-neoforge 26.1.2-neoforge 26.2-neoforge 26.3-neoforge; do
+          for target in 1.19.2-forge 1.20.1-forge 1.21.1-neoforge 1.21.11-neoforge 26.1.2-neoforge 26.2-neoforge 26.3-neoforge 26.3-fabric; do
             minecraft="${target%-*}"
             loader="${target##*-}"
             jar="release/AdditionalPipes-BCCE-${RELEASE_TAG}+${minecraft}+${loader}.jar"
@@ -406,6 +406,35 @@ jobs:
           version: ${{ github.event.release.tag_name }}+26.3+neoforge
           version-type: ${{ needs.metadata.outputs.version_type }}
           loaders: neoforge
+          game-versions: 26.3
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.3 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 26.3 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+26.3+fabric.jar
+          name: ${{ github.event.release.tag_name }}+26.3+fabric
+          version: ${{ github.event.release.tag_name }}+26.3+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
           game-versions: 26.3
           game-version-filter: none
           environment: client | server

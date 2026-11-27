@@ -13,7 +13,7 @@ from materialize_sources import materialize
 
 TARGETS = (
     "1.19.2-forge", "1.20.1-forge", "1.21.1-neoforge", "1.21.11-neoforge",
-    "26.1.2-neoforge", "26.2-neoforge", "26.3-neoforge",
+    "26.1.2-neoforge", "26.2-neoforge", "26.3-neoforge", "26.3-fabric",
 )
 PKG = "src/main/java/buildcraft/additionalpipes"
 
@@ -75,7 +75,7 @@ class ObsidianFluidTests(unittest.TestCase):
                     self.assertIn('flow.insertFluidsForce(stack, null, FluidAction.EXECUTE)', injection)
                     self.assertIn('FuelApiBridge.stackOf(offered)', injection)
                     self.assertNotIn('context.fluidPort(', injection)
-                    if target == '26.3-neoforge':
+                    if target in ('26.3-neoforge', '26.3-fabric'):
                         self.assertIn('import buildcraft.transport.internal.pipe.FluidAction;', injection)
                     elif target.endswith('neoforge'):
                         self.assertIn('import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;', injection)
@@ -93,7 +93,7 @@ class ObsidianFluidTests(unittest.TestCase):
                     self.assertIn('IFluidHandler.FluidAction.SIMULATE', containers)
                     self.assertIn('IFluidHandler.FluidAction.EXECUTE', containers)
                     self.assertIn('handler.getContainer().copy()', containers)
-                    if target == "26.3-neoforge":
+                    if target in ("26.3-neoforge", "26.3-fabric"):
                         self.assertIn('buildcraft.lib.compat.neoforge263.fluids.FluidUtil', containers)
                         self.assertIn('buildcraft.lib.compat.neoforge263.fluids.IFluidHandlerItem', containers)
                     elif target.endswith("neoforge"):

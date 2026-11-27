@@ -48,13 +48,13 @@ class PublishingWorkflowTest(unittest.TestCase):
         self.assertIn("MODRINTH_PROJECT_ID\" == 'z3Aj5eOl'", self.workflow)
         self.assertIn("CURSEFORGE_PROJECT_ID\" == '1592400'", self.workflow)
 
-    def test_7_exact_targets_and_filenames(self):
-        release_steps = re.findall(r'(?m)^      - name: Publish (\S+) (Forge|NeoForge)$', self.workflow)
-        actual = [f"{mc}-{'forge' if loader == 'Forge' else 'neoforge'}" for mc, loader in release_steps]
+    def test_8_exact_targets_and_filenames(self):
+        release_steps = re.findall(r'(?m)^      - name: Publish (\S+) (Forge|NeoForge|Fabric)$', self.workflow)
+        actual = [f"{mc}-{loader.lower()}" for mc, loader in release_steps]
         self.assertEqual(actual, self.targets)
-        self.assertEqual(len(self.targets), 7)
-        self.assertEqual(self.workflow.count('uses: Kira-NT/mc-publish@v3'), 7)
-        self.assertEqual(self.workflow.count('run: sleep "$PUBLISH_DELAY_SECONDS"'), 6)
+        self.assertEqual(len(self.targets), 8)
+        self.assertEqual(self.workflow.count('uses: Kira-NT/mc-publish@v3'), 8)
+        self.assertEqual(self.workflow.count('run: sleep "$PUBLISH_DELAY_SECONDS"'), 7)
         self.assertIn('PUBLISH_DELAY_SECONDS: \'60\'', self.workflow)
         for mc, loader in ((v.rsplit('-', 1)[0], v.rsplit('-', 1)[1]) for v in self.targets):
             jar = f'{self.archive_name}-${{{{ github.event.release.tag_name }}}}+{mc}+{loader}.jar'
@@ -65,9 +65,9 @@ class PublishingWorkflowTest(unittest.TestCase):
 
     def test_version_and_changelog_sources(self):
         self.assertIn("Release tag '$RELEASE_TAG' must match common.mod.version", self.workflow)
-        self.assertEqual(self.workflow.count('version-type: ${{ needs.metadata.outputs.version_type }}'), 7)
-        self.assertEqual(self.workflow.count('modrinth-changelog: ${{ github.event.release.body }}'), 7)
-        self.assertEqual(self.workflow.count('curseforge-changelog: ${{ github.event.release.body }}'), 7)
+        self.assertEqual(self.workflow.count('version-type: ${{ needs.metadata.outputs.version_type }}'), 8)
+        self.assertEqual(self.workflow.count('modrinth-changelog: ${{ github.event.release.body }}'), 8)
+        self.assertEqual(self.workflow.count('curseforge-changelog: ${{ github.event.release.body }}'), 8)
 
 
 if __name__ == '__main__':

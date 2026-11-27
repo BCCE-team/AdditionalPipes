@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the seven AP+BCCE targets, source layers, and loader metadata.
+"""Verify the eight AP+BCCE targets, source layers, and loader metadata.
 
 This check needs Python 3.11+ but no Minecraft/Gradle downloads.
 """
@@ -22,12 +22,13 @@ EXPECTED = {
     '26.1.2-neoforge': ('26.X', 'neoforge', 25),
     '26.2-neoforge': ('26.X', 'neoforge', 25),
     '26.3-neoforge': ('26.X', 'neoforge', 25),
+    '26.3-fabric': ('26.X', 'fabric', 25),
 }
 
 
 def check() -> None:
     p = config()
-    assert list(EXPECTED) == p['targets'].split(','), 'Target registry differs from BCCE 8.0.24 snapshot'
+    assert list(EXPECTED) == p['targets'].split(','), 'Unexpected target registry'
     assert p['common.bcce.version'] == '8.0.24'
     for target, (generation, loader, java) in EXPECTED.items():
         prefix = f'target.{target}.'
@@ -38,6 +39,9 @@ def check() -> None:
         assert p[prefix+'deps.minecraft'] == target.split('-')[0], target
         if loader == 'forge':
             assert p[prefix+'deps.forge']
+        elif loader == 'fabric':
+            assert p[prefix+'deps.fabric_loader'] and p[prefix+'deps.fabric_api']
+            assert p[prefix+'bcce.version'] == '8.0.30'
         else:
             assert p[prefix+'deps.neoforge']
         root = ROOT/'builds'/generation
@@ -86,8 +90,9 @@ def check() -> None:
             assert 'AdditionalPipes.java' in java_files, target
             forge = 'AdditionalPipesForge.java' in java_files
             neo = 'AdditionalPipesNeoForge.java' in java_files
-            assert forge != neo, f'{target}: wrong or mixed loader bootstrap'
-            assert forge == (loader == 'forge'), target
+            fabric = 'AdditionalPipesFabric.java' in java_files
+            assert sum((forge, neo, fabric)) == 1, f'{target}: wrong or mixed loader bootstrap'
+            assert (forge, neo, fabric) == (loader == 'forge', loader == 'neoforge', loader == 'fabric'), target
             mandatory_classes = ('APConfiguration.java', 'TeleportManager.java',
                                  'APProtocol.java', 'PacketHandler.java',
                                  'ChunkLoadingService.java', 'ChunkLoadingHandler.java',
@@ -98,6 +103,11 @@ def check() -> None:
             if loader == 'forge':
                 assert 'ForgeChunkManager' in chunk_code and 'SimpleChannel' in wire_code, target
                 assert 'net.neoforged.' not in chunk_code + wire_code, target
+            elif loader == 'fabric':
+                assert 'TicketType' in chunk_code and 'ServerPlayNetworking' in wire_code, target
+                assert 'PayloadTypeRegistry.serverboundPlay()' in wire_code and 'PayloadTypeRegistry.clientboundPlay()' in wire_code, target
+                for source in (layout/'java').rglob('*.java'):
+                    assert not any(line.strip().startswith(('import net.neoforged.', 'import net.minecraftforge.')) for line in source.read_text().splitlines()), (target, source)
             else:
                 assert 'TicketController' in chunk_code and 'playBidirectional' in wire_code, target
                 if target == '1.21.1-neoforge':
@@ -109,18 +119,27 @@ def check() -> None:
                     assert 'net.minecraft.resources.Identifier' in wire_code, target
                     assert 'ClientPacketDistributor.sendToServer' in wire_code, target
                     assert 'PlatformNetwork::handlePayload, PlatformNetwork::handlePayload' in wire_code, target
-            metadata_name = 'mods.toml' if loader == 'forge' else 'neoforge.mods.toml'
-            metadata_path = layout/'resources/META-INF'/metadata_name
-            assert metadata_path.exists(), f'{target}: metadata missing: {metadata_name}'
-            opposite = 'neoforge.mods.toml' if loader == 'forge' else 'mods.toml'
-            assert not (layout/'resources/META-INF'/opposite).exists(), target
-            metadata = tomllib.loads(metadata_path.read_text('utf-8'))
-            assert metadata['mods'][0]['modId'] == 'additionalpipes', target
-            dependencies = {dep['modId']:dep for dep in metadata['dependencies']['additionalpipes']}
-            assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader} == set(dependencies), target
-            for mid in ('buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon'):
-                key='mandatory' if loader == 'forge' else 'type'
-                assert dependencies[mid][key] == (True if loader == 'forge' else 'required'), target
+            if loader == 'fabric':
+                metadata = json.loads((layout/'resources/fabric.mod.json').read_text('utf-8'))
+                assert metadata['id'] == 'additionalpipes' and metadata['environment'] == '*', target
+                assert set(metadata['depends']) == {'minecraft','java','fabricloader','fabric-api','team_reborn_energy','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon'}, target
+                assert metadata['entrypoints']['main'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabric'], target
+                assert metadata['entrypoints']['client'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabricClient'], target
+                assert not any((layout/'resources/META-INF'/name).exists() for name in ('mods.toml','neoforge.mods.toml')), target
+            else:
+                assert not (layout/'resources/fabric.mod.json').exists(), target
+                metadata_name = 'mods.toml' if loader == 'forge' else 'neoforge.mods.toml'
+                metadata_path = layout/'resources/META-INF'/metadata_name
+                assert metadata_path.exists(), f'{target}: metadata missing: {metadata_name}'
+                opposite = 'neoforge.mods.toml' if loader == 'forge' else 'mods.toml'
+                assert not (layout/'resources/META-INF'/opposite).exists(), target
+                metadata = tomllib.loads(metadata_path.read_text('utf-8'))
+                assert metadata['mods'][0]['modId'] == 'additionalpipes', target
+                dependencies = {dep['modId']:dep for dep in metadata['dependencies']['additionalpipes']}
+                assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader} == set(dependencies), target
+                for mid in ('buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon'):
+                    key='mandatory' if loader == 'forge' else 'type'
+                    assert dependencies[mid][key] == (True if loader == 'forge' else 'required'), target
             pack = (layout/'resources/pack.mcmeta').read_text('utf-8')
             for attr in ('pack.format','pack.resource_format','pack.data_format'):
                 # Expand our normal Gradle template values in the static probe.
@@ -136,7 +155,7 @@ def check() -> None:
             assert report['layers'][0] == 'source-shared'
             assert report['layers'][-1] == f'version-src/{target}'
             print(f'OK {target:19s} | Java {java} | {len(report["files"])} source files | {loader} metadata and dependencies')
-    print('SUCCESS: all seven Additional Pipes scaffolds have consistent source, loader and BCCE contracts')
+    print('SUCCESS: all eight Additional Pipes scaffolds have consistent source, loader and BCCE contracts')
 
 
 def main():

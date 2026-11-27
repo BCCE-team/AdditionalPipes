@@ -1,0 +1,72 @@
+/* Fabric 26.3 uses unobfuscated Minecraft: no mappings or remapJar. */
+apply from: new File(rootProject.file('../..').canonicalFile, 'build-logic/common-target.gradle')
+def ap = project.ext.apTarget
+if (ap.target != '26.3-fabric') throw new GradleException("Unsupported Fabric target: ${ap.target}")
+
+repositories {
+    maven { name = 'FabricMC'; url = 'https://maven.fabricmc.net/' }
+    maven {
+        name = 'BCCE Modrinth Maven'
+        url = uri(ap.bcceRepositoryUrl)
+        content { includeGroup(ap.bcceGroup) }
+    }
+    // The pinned Fabric binary is available on GitHub Releases. No manual import.
+    ivy {
+        name = 'BCCE Fabric GitHub releases'
+        url = uri('https://github.com/BCCE-team/BuildCraft/releases/download')
+        patternLayout { artifact('[revision]/[artifact]-[revision]+26.3+fabric.[ext]') }
+        metadataSources { artifact() }
+        content { includeModule('bcce.github', 'BuildCraft-Community-Edition') }
+    }
+    mavenCentral()
+}
+
+loom {
+    runs {
+        client {
+            client()
+            runDir = new File(ap.repo, "run/${ap.generation}/${ap.target}/client").absolutePath
+            jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
+        }
+        server {
+            server()
+            runDir = new File(ap.repo, "run/${ap.generation}/${ap.target}/server").absolutePath
+            jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
+            programArguments.add('--nogui')
+        }
+    }
+}
+
+def overrideJar = providers.gradleProperty('bcceJar').orNull
+// A local development build can be passed explicitly. Neither dependency is bundled.
+def localJar = overrideJar ? new File(overrideJar) : null
+if (localJar != null && !localJar.isAbsolute()) localJar = new File(ap.repo, overrideJar)
+def bcce = overrideJar ? files(localJar.canonicalFile) :
+    (providers.gradleProperty('bcceFromModrinth').map { it.toBoolean() }.getOrElse(false) ?
+        ap.bcceCoordinates : "bcce.github:BuildCraft-Community-Edition:${ap.bcceVersion}")
+if (overrideJar && !bcce.singleFile.isFile()) throw new GradleException("Missing BCCE Fabric jar: ${bcce.singleFile}")
+dependencies {
+    minecraft "com.mojang:minecraft:${ap.minecraftVersion}"
+    implementation "net.fabricmc:fabric-loader:${ap.required('deps.fabric_loader')}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${ap.required('deps.fabric_api')}"
+    implementation "teamreborn:energy:${ap.required('deps.energy')}"
+    compileOnly bcce
+    runtimeOnly bcce
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+}
+
+def verifyFabricIsolation = tasks.register('verifyFabricIsolation') {
+    dependsOn ap.prepare
+    doLast {
+        def offenders = fileTree(new File(ap.outputRoot, 'src/main/java')).matching { include '**/*.java' }.files.findAll {
+            it.getText('UTF-8') =~ /(?m)^\s*import\s+net\.(neoforged|minecraftforge)\./
+        }
+        if (offenders) throw new GradleException("Foreign loader imports: ${offenders}")
+    }
+}
+tasks.named('compileJava') { dependsOn verifyFabricIsolation }
+tasks.register('buildAndCollect') {
+    group = 'build'
+    description = "Build Additional Pipes ${ap.target} into ${ap.jarFolder}"
+    dependsOn tasks.named('build')
+}

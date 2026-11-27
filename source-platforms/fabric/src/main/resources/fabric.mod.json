@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "additionalpipes",
+  "version": "${mod_version}",
+  "name": "Additional Pipes for BuildCraft Community Edition",
+  "description": "Additional Pipes content and crafting for BuildCraft Community Edition.",
+  "authors": ["Additional Pipes Contributors", "BCCE community"],
+  "license": "${mod_license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["buildcraft.additionalpipes.platform.AdditionalPipesFabric"],
+    "client": ["buildcraft.additionalpipes.platform.AdditionalPipesFabricClient"]
+  },
+  "depends": {
+    "fabricloader": "${loader_version_range}",
+    "fabric-api": ">=${fabric_api_version}",
+    "minecraft": "${minecraft_version_range}",
+    "java": ">=${java_version}",
+    "team_reborn_energy": ">=${energy_version}",
+    "buildcraftlib": "${buildcraft_version_range}",
+    "buildcraftcore": "${buildcraft_version_range}",
+    "buildcrafttransport": "${buildcraft_version_range}",
+    "buildcraftsilicon": "${buildcraft_version_range}"
+  },
+  "contact": {"sources": "https://github.com/BCCE-team/AdditionalPipes", "issues": "https://github.com/BCCE-team/AdditionalPipes/issues"}
+}

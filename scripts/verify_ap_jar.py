@@ -39,19 +39,33 @@ def verify(target: str, path: Path):
             assert 'buildcraft/additionalpipes/' + required in names, f'{target}: missing {required}'
         assert not any(n.startswith('buildcraft/api/') for n in names), 'BCCE API was improperly embedded'
         assert not any(n.startswith('buildcraft/transport/') for n in names), 'BCCE implementation was improperly embedded'
-        must='buildcraft/additionalpipes/platform/AdditionalPipesForge.class' if loader=='forge' else 'buildcraft/additionalpipes/platform/AdditionalPipesNeoForge.class'
-        assert must in names, f'{target}: expected {must}'
-        if loader=='forge':
-            assert 'buildcraft/additionalpipes/platform/AdditionalPipesNeoForge.class' not in names
+        entries = {'forge': 'AdditionalPipesForge', 'neoforge': 'AdditionalPipesNeoForge', 'fabric': 'AdditionalPipesFabric'}
+        for target_loader, entry in entries.items():
+            assert ('buildcraft/additionalpipes/platform/' + entry + '.class' in names) == (target_loader == loader), (target, entry)
+        if loader == 'fabric':
+            assert 'buildcraft/additionalpipes/platform/AdditionalPipesFabricClient.class' in names
+            assert 'buildcraft/additionalpipes/platform/network/FabricClientNetwork.class' in names
+            assert not {'META-INF/mods.toml','META-INF/neoforge.mods.toml'} & names
+            metadata = z.read('fabric.mod.json').decode('utf-8')
+            assert '${' not in metadata, 'unexpanded metadata template'
+            props = json.loads(metadata)
+            assert props['id'] == 'additionalpipes'
+            assert set(props['depends']) == {'minecraft','java','fabricloader','fabric-api','team_reborn_energy','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon'}
+            assert props['depends']['buildcraftlib'] == '>=' + p[f'target.{target}.bcce.version']
+            assert props['entrypoints']['main'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabric']
+            assert props['entrypoints']['client'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabricClient']
+            for name in names:
+                if name.endswith('.class'):
+                    assert b'net/neoforged/' not in z.read(name) and b'net/minecraftforge/' not in z.read(name), (target, name)
         else:
-            assert 'buildcraft/additionalpipes/platform/AdditionalPipesForge.class' not in names
-        meta='META-INF/mods.toml' if loader=='forge' else 'META-INF/neoforge.mods.toml'
-        metadata=z.read(meta).decode('utf-8')
-        assert '${' not in metadata, 'unexpanded metadata template'
-        props=tomllib.loads(metadata)
-        deps={d['modId'] for d in props['dependencies']['additionalpipes']}
-        assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader}==deps, deps
-        assert props['mods'][0]['modId']=='additionalpipes'
+            assert 'fabric.mod.json' not in names
+            meta='META-INF/mods.toml' if loader=='forge' else 'META-INF/neoforge.mods.toml'
+            metadata=z.read(meta).decode('utf-8')
+            assert '${' not in metadata, 'unexpanded metadata template'
+            props=tomllib.loads(metadata)
+            deps={d['modId'] for d in props['dependencies']['additionalpipes']}
+            assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader}==deps, deps
+            assert props['mods'][0]['modId']=='additionalpipes'
         pack=z.read('pack.mcmeta').decode('utf-8')
         assert '${' not in pack
         pack_values = json.loads(pack)['pack']

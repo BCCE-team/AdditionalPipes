@@ -31,6 +31,7 @@ The following Minecraft versions and mod loaders are targeted:
 - Minecraft 26.1.2 — NeoForge
 - Minecraft 26.2 — NeoForge
 - Minecraft 26.3 — NeoForge
+- Minecraft 26.3 — Fabric
 
 Support for individual versions and features is being developed progressively.
 

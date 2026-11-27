@@ -23,11 +23,12 @@ class BcceMavenDependencyTests(unittest.TestCase):
                 minecraft, loader = target.rsplit("-", 1)
                 self.assertEqual(minecraft, values[f"target.{target}.deps.minecraft"])
                 self.assertEqual(loader, values[f"target.{target}.source.platform"])
-                expected = f"maven.modrinth:z3Aj5eOl:{version}+{minecraft}+{loader}"
+                target_version = values.get(f"target.{target}.bcce.version", version)
+                expected = f"maven.modrinth:z3Aj5eOl:{target_version}+{minecraft}+{loader}"
                 self.assertEqual(expected.split(":"), [
                     values["common.bcce.group"],
                     values["common.bcce.module"],
-                    f"{version}+{minecraft}+{loader}",
+                    f"{target_version}+{minecraft}+{loader}",
                 ])
 
     def test_gradle_resolves_remote_and_never_embeds_bcce(self):
