@@ -1,6 +1,7 @@
 package buildcraft.additionalpipes;
 
 import buildcraft.additionalpipes.service.APServices;
+import buildcraft.additionalpipes.guide.APGuide;
 import buildcraft.additionalpipes.pipes.APSwitchPipes;
 import buildcraft.additionalpipes.pipes.APTeleportPipes;
 import buildcraft.additionalpipes.pipes.APInsertionPipes;
@@ -37,6 +38,7 @@ public final class AdditionalPipes {
         APUtilityPipes.register();
         APAdditionPipes.register();
         APJeweledPipes.register();
+        APGuide.register();
         pipeTypesRegistered = true;
     }
 

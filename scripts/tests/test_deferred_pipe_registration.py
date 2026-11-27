@@ -82,6 +82,19 @@ class DeferredRegistrationTests(unittest.TestCase):
                     public static void initialize(java.nio.file.Path path) { }
                 }
             ''')
+            write('buildcraft/additionalpipes/guide/APGuide.java', '''
+                package buildcraft.additionalpipes.guide;
+                public final class APGuide {
+                    public static int calls;
+                    public static void register() {
+                        if (!buildcraft.additionalpipes.pipes.Readiness.bcceReady)
+                            throw new IllegalStateException("Guide registered before BCCE is ready");
+                        if (buildcraft.additionalpipes.pipes.Readiness.registrations != 7)
+                            throw new IllegalStateException("Guide registered before AP pipe types");
+                        calls++;
+                    }
+                }
+            ''')
             write('buildcraft/additionalpipes/pipes/Readiness.java', '''
                 package buildcraft.additionalpipes.pipes;
                 public final class Readiness {
@@ -145,7 +158,9 @@ class DeferredRegistrationTests(unittest.TestCase):
                                 APTeleportPipes.calls != 1 || APInsertionPipes.calls != 1 ||
                                 APStoragePipes.calls != 1 ||
                                 APUtilityPipes.calls != 1 || APAdditionPipes.calls != 1
-                                || APJeweledPipes.calls != 1) throw new AssertionError("Duplicate or missing registration");
+                                || APJeweledPipes.calls != 1
+                                || buildcraft.additionalpipes.guide.APGuide.calls != 1)
+                            throw new AssertionError("Duplicate or missing registration");
                         System.out.println("PASS: AP registry initializes once after BCCE");
                     }
                 }

@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHARED = ROOT / 'source-shared/src/main/java'
 EXCLUDE = {
-    'AdditionalPipes.java', 'APServices.java', 'BCCEIntegration.java',
+    'AdditionalPipes.java', 'APGuide.java', 'APServices.java', 'BCCEIntegration.java',
     'ChunkLoadingService.java', 'ChunkLoadingHandler.java',
     'ChunkloadRequestHandler.java', 'APDimensionIds.java', 'APPlayerLevel.java', 'APPlayerDrops.java', 'PlayerUtils.java',
     'APSwitchPipes.java', 'SwitchPipeBehaviour.java',

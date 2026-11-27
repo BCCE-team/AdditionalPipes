@@ -223,6 +223,15 @@ STUBS.update({
     'buildcraft.lib.misc.SpriteUtil':'''public class SpriteUtil{public static Object getFaceSprite(com.mojang.authlib.GameProfile id){return null;}public static Object getFaceOverlaySprite(com.mojang.authlib.GameProfile id){return null;}}''',
 })
 
+# Guide registration is common/server-safe data and does not depend on client rendering stubs.
+STUBS.update({
+    'buildcraft.api.v2.content.BuildCraftContent': '''public final class BuildCraftContent{public static ContentRegistrar addon(String namespace){return new ContentRegistrar(namespace);}}''',
+    'buildcraft.api.v2.content.ContentRegistrar': '''public final class ContentRegistrar{private final String namespace;public ContentRegistrar(String namespace){this.namespace=namespace;}public net.minecraft.resources.ResourceLocation id(String path){return net.minecraft.resources.ResourceLocation.tryParse(namespace+":"+path);}public buildcraft.api.v2.guide.GuideSection guideSection(buildcraft.api.v2.guide.GuideSection section){return section;}public buildcraft.api.v2.guide.GuideEntry guideEntry(buildcraft.api.v2.guide.GuideEntry entry){return entry;}}''',
+    'buildcraft.api.v2.guide.GuideSection': '''public final class GuideSection{public static Builder builder(net.minecraft.resources.ResourceLocation id,String title){return new Builder();}public static class Builder{public Builder order(int value){return this;}public GuideSection build(){return new GuideSection();}}}''',
+    'buildcraft.api.v2.guide.GuideEntry': '''public final class GuideEntry{public static Builder builder(net.minecraft.resources.ResourceLocation id,net.minecraft.resources.ResourceLocation section,String title){return new Builder();}public static class Builder{public Builder order(int value){return this;}public Builder icon(net.minecraft.resources.ResourceLocation value){return this;}public Builder page(Object value){return this;}public GuideEntry build(){return new GuideEntry();}}}''',
+    'buildcraft.api.v2.guide.GuidePages': '''public final class GuidePages{public static Object textKey(String key){return key;}}''',
+})
+
 with TemporaryDirectory(prefix='ap-all-source-stub-') as tmp:
   tmp=Path(tmp)
   stub=tmp/'stubs'
