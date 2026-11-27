@@ -27,11 +27,24 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version_type: ${{ steps.version_type.outputs.type }}
+      localizations_sha: ${{ steps.localizations.outputs.sha }}
     steps:
       - name: Checkout tagged Additional Pipes sources
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name }}
+
+      - name: Checkout Additional Pipes localizations (separate repository)
+        uses: actions/checkout@v4
+        with:
+          repository: BCCE-team/Localizations
+          ref: main
+          path: build/external/localizations
+          persist-credentials: false
+      - name: Pin localization revision for all build targets
+        id: localizations
+        shell: bash
+        run: echo "sha=$(git -C build/external/localizations rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -137,6 +150,14 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
 
+      - name: Checkout Additional Pipes localizations (separate repository)
+        uses: actions/checkout@v4
+        with:
+          repository: BCCE-team/Localizations
+          ref: ${{ needs.metadata.outputs.localizations_sha }}
+          path: build/external/localizations
+          persist-credentials: false
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -151,6 +172,8 @@ jobs:
       - name: Build all targets in the generation
         working-directory: builds/${{ matrix.generation }}
         run: bash ./gradlew --no-daemon --console=plain buildAndCollect
+        env:
+          BCCE_LOCALIZATIONS_DIR: ${{ github.workspace }}/build/external/localizations
 
       - name: Verify and collect release JARs
         shell: bash
@@ -173,6 +196,10 @@ jobs:
               exit 1
             fi
             python scripts/verify_ap_jar.py "$target" "$jar"
+            python scripts/embed_localizations.py verify-jar \
+              --source build/external/localizations \
+              --english source-shared/src/main/resources/assets/additionalpipes/lang/en_us.json \
+              --jar "$jar"
             cp "$jar" "$destination/"
           done
 

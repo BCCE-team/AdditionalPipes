@@ -80,7 +80,8 @@ def outputRoot = outputRootProvider.get().asFile
 def materializeScript = new File(repositoryRoot, 'scripts/materialize_sources.py')
 
 def pythonExecutable = providers.gradleProperty('pythonExecutable')
-    .orElse(providers.environmentVariable('PYTHON')).orElse('python3').get()
+    .orElse(providers.environmentVariable('PYTHON'))
+    .getOrElse(System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? 'python' : 'python3')
 
 def prepare = tasks.register('prepareEffectiveSource', Exec) {
     group = 'build setup'
@@ -91,6 +92,48 @@ def prepare = tasks.register('prepareEffectiveSource', Exec) {
     inputs.files(configFile, targetsFile, selectorFile, materializeScript)
     outputs.dir(outputRootProvider)
     commandLine pythonExecutable, materializeScript.absolutePath, target, '--output', outputRoot.absolutePath
+}
+
+// Match BCCE's external localization staging for every Stonecutter target.
+// AP guide pages are translated via the same lang JSON; never import en_us.
+def externalLocalizationsScript = new File(repositoryRoot, 'scripts/embed_localizations.py')
+def externalLocalizationsEnglish = new File(repositoryRoot,
+    'source-shared/src/main/resources/assets/additionalpipes/lang/en_us.json')
+def externalLocalizationsOutput = layout.buildDirectory.dir('generated-resources/external-localizations')
+def externalLocalizationsCache = layout.buildDirectory.dir('external-localizations/checkout')
+def externalLocalizationsPath = providers.gradleProperty('bcceLocalizationsDir')
+    .orElse(providers.environmentVariable('BCCE_LOCALIZATIONS_DIR')).getOrNull()
+def externalLocalizationsRef = providers.gradleProperty('bcceLocalizationsRef')
+    .orElse(providers.environmentVariable('BCCE_LOCALIZATIONS_REF')).getOrElse('main')
+def externalLocalizationsRemote = providers.gradleProperty('bcceLocalizationsRemote')
+    .getOrElse('https://github.com/BCCE-team/Localizations.git')
+
+def stageAdditionalPipesLocalizations = tasks.register('stageAdditionalPipesLocalizations', Exec) {
+    group = 'build setup'
+    description = "Stage external Additional Pipes translations for ${target}"
+    workingDir repositoryRoot
+    environment 'PYTHONDONTWRITEBYTECODE', '1'
+    inputs.file(externalLocalizationsScript)
+    inputs.file(externalLocalizationsEnglish)
+    inputs.property('localizationsRef', externalLocalizationsRef)
+    inputs.property('localizationsRemote', externalLocalizationsRemote)
+    inputs.property('localizationsPath', externalLocalizationsPath ?: '(auto)')
+    outputs.dir(externalLocalizationsOutput)
+    // main and local checkouts may change without a change to this repository.
+    outputs.upToDateWhen { false }
+    def cmd = [pythonExecutable, externalLocalizationsScript.absolutePath,
+               'stage', '--root', repositoryRoot.absolutePath,
+               '--english', externalLocalizationsEnglish.absolutePath,
+               '--cache', externalLocalizationsCache.get().asFile.absolutePath,
+               '--output', externalLocalizationsOutput.get().asFile.absolutePath,
+               '--ref', externalLocalizationsRef, '--remote', externalLocalizationsRemote]
+    if (externalLocalizationsPath?.trim()) {
+        cmd.addAll(['--source', externalLocalizationsPath])
+    }
+    if (gradle.startParameter.offline) {
+        cmd.add('--offline')
+    }
+    commandLine cmd
 }
 
 sourceSets {
@@ -138,6 +181,8 @@ if (loader == 'forge') {
     variables.neo_version_range = required('neoforge.version_range')
 }
 tasks.named('processResources', ProcessResources) {
+    dependsOn stageAdditionalPipesLocalizations
+    from(externalLocalizationsOutput)
     inputs.properties(variables)
     filesMatching(['META-INF/mods.toml', 'META-INF/neoforge.mods.toml', 'fabric.mod.json', 'pack.mcmeta']) {
         expand(variables)

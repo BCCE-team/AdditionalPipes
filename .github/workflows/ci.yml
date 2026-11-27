@@ -5,6 +5,11 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      localizations_ref:
+        description: External localization revision to test
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -17,8 +22,21 @@ jobs:
   validate:
     name: Validate eight platform source layouts
     runs-on: ubuntu-latest
+    outputs:
+      localizations_sha: ${{ steps.localizations.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout Additional Pipes localizations (separate repository)
+        uses: actions/checkout@v4
+        with:
+          repository: BCCE-team/Localizations
+          ref: ${{ inputs.localizations_ref || 'main' }}
+          path: build/external/localizations
+          persist-credentials: false
+      - name: Pin localization revision for all build targets
+        id: localizations
+        shell: bash
+        run: echo "sha=$(git -C build/external/localizations rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -51,6 +69,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout Additional Pipes localizations (separate repository)
+        uses: actions/checkout@v4
+        with:
+          repository: BCCE-team/Localizations
+          ref: ${{ needs.validate.outputs.localizations_sha }}
+          path: build/external/localizations
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -61,6 +86,8 @@ jobs:
       - name: Build family with its own wrapper and Stonecutter
         run: bash ./gradlew buildAndCollect
         working-directory: builds/${{ matrix.generation }}
+        env:
+          BCCE_LOCALIZATIONS_DIR: ${{ github.workspace }}/build/external/localizations
       - name: Verify built jar contents for all family targets
         shell: bash
         run: |
@@ -78,6 +105,10 @@ jobs:
             loader="${target##*-}"
             jar="build/${mc}/${archive}-${version}+${mc}+${loader}.jar"
             python scripts/verify_ap_jar.py "$target" "$jar"
+            python scripts/embed_localizations.py verify-jar \
+              --source build/external/localizations \
+              --english source-shared/src/main/resources/assets/additionalpipes/lang/en_us.json \
+              --jar "$jar"
           done
       - uses: actions/upload-artifact@v4
         with:
