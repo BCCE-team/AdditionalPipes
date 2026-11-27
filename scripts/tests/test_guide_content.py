@@ -45,9 +45,10 @@ class GuideContentTests(unittest.TestCase):
         self.assertEqual(len(sections), len(section_ids))
         for path, section, _, _ in entries:
             self.assertIn(section, section_ids, path)
-        self.assertEqual({path for path, _, _, icon in entries if icon is None}, {
-            'guide/getting_started', 'guide/teleport_networks', 'guide/switches_and_gates', 'guide/configuration',
-        })
+        self.assertEqual(sections, [('additional_pipes', '0')])
+        self.assertEqual(len(entries), 17)
+        self.assertTrue(all(icon is not None for _, _, _, icon in entries))
+        self.assertEqual(len({order for _, _, order, _ in entries}), 17)
 
     def test_text_keys_recipes_and_local_links_resolve(self):
         language = json.loads(LANGUAGE.read_text(encoding='utf-8'))
@@ -71,6 +72,24 @@ class GuideContentTests(unittest.TestCase):
                 links += re.findall(r'\]\((additionalpipes:[^)]+)\)', body)
                 for link in links:
                     self.assertIn(link, entry_ids)
+
+    def test_pipe_articles_contain_relocated_tutorials(self):
+        language = json.loads(LANGUAGE.read_text(encoding='utf-8'))
+        self.assertEqual({key for key in language if key.startswith('guide.additionalpipes.section.')},
+                         {'guide.additionalpipes.section.additional_pipes'})
+        self.assertEqual(language['guide.additionalpipes.section.additional_pipes'], 'Additional Pipes')
+        self.assertFalse(any(key.startswith('guide.additionalpipes.entry.guide.') for key in language))
+        for kind in ('items', 'fluids', 'power', 'fe'):
+            teleport = language[f'guide.additionalpipes.entry.pipe.{kind}_teleport.body']
+            for topic in ('Frequency and compatible endpoints', 'Screen controls and ownership', 'More than one receiver',
+                          'When a link appears to stop', 'Connected Pipes', 'Send Only', 'Receive Only'):
+                self.assertIn(topic, teleport)
+            switch = language[f'guide.additionalpipes.entry.pipe.{kind}_switch.body']
+            for topic in ('Start with a Lever', 'A Gate That Closes a Local Route', 'Carry the Condition Along a Pipe Wire',
+                          'Parameters and Multiple Conditions', 'Inventory Full -> Redstone Signal', 'Red Pipe Signal On -> Redstone Signal'):
+                self.assertIn(topic, switch)
+        self.assertIn('gravityFeedPipeTicksPerPull', language['guide.additionalpipes.entry.pipe.items_gravity_feed.body'])
+        self.assertIn('waterPumpWaterPerTick', language['guide.additionalpipes.entry.pipe.fluids_water_pump.body'])
 
     def test_all_eight_targets_ship_the_guide_and_use_deferred_registration(self):
         targets = MATERIALIZER.config()['targets'].split(',')
