@@ -52,6 +52,9 @@ dependencies {
     add(remapping ? 'modRuntimeOnly' : 'runtimeOnly', ap.bcceDependency)
     if (ap.target == '1.21.1-fabric') {
         add(remapping ? 'modRuntimeOnly' : 'runtimeOnly', ap.required('deps.forge_config_api_port'))
+        // Loom does not expose Forge Config API Port's nested JVM libraries on this dev classpath.
+        runtimeOnly ap.required('deps.night_config_core')
+        runtimeOnly ap.required('deps.night_config_toml')
     }
     compileOnly 'javax.annotation:javax.annotation-api:1.3.2'
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
