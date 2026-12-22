@@ -7,7 +7,8 @@ import re
 def adapt_gametest_java(contents: bytes, path: str, minecraft: tuple[int, ...]) -> bytes:
     if minecraft >= (1, 21, 11) or not path.startswith('src/gametest/java/') or not path.endswith(('GameTests.java', '/TestCompat.java')):
         return contents
-    source = contents.decode('utf-8')
+    # Git on Windows can check out CRLF, but the import rewrites use LF.
+    source = contents.decode('utf-8').replace('\r\n', '\n')
     if path.endswith('/TestCompat.java'):
         if minecraft == (1, 19, 2):
             source = source.replace('net.minecraft.core.registries.BuiltInRegistries.', 'net.minecraft.core.Registry.')
