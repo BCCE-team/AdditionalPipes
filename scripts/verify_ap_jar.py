@@ -19,6 +19,8 @@ def verify(target: str, path: Path):
     loader=p[f'target.{target}.source.platform']
     with zipfile.ZipFile(path) as z:
         names=set(z.namelist())
+        assert not any(n.startswith(('buildcraft/additionalpipes/gametest/', 'data/apce_gametest/'))
+                       for n in names), f'{target}: GameTest fixtures were embedded in production JAR'
         for name in names:
             if name.startswith('assets/additionalpipes/'):
                 assert re.fullmatch(r'[a-z0-9/._-]+', name), f'{target}: invalid resource path {name}'
@@ -51,7 +53,9 @@ def verify(target: str, path: Path):
             props = json.loads(metadata)
             assert props['id'] == 'additionalpipes'
             assert set(props['depends']) == {'minecraft','java','fabricloader','fabric-api','team_reborn_energy','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon'}
-            assert props['depends']['buildcraftlib'] == '>=' + p[f'target.{target}.bcce.version']
+            assert props['depends']['minecraft'] == p[f'target.{target}.minecraft.version_range']
+            for mod in ('buildcraftlib', 'buildcrafttransport', 'buildcraftcore', 'buildcraftsilicon'):
+                assert props['depends'][mod] == '>=' + p[f'target.{target}.bcce.version'], (target, mod)
             assert props['entrypoints']['main'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabric']
             assert props['entrypoints']['client'] == ['buildcraft.additionalpipes.platform.AdditionalPipesFabricClient']
             for name in names:
@@ -63,14 +67,20 @@ def verify(target: str, path: Path):
             metadata=z.read(meta).decode('utf-8')
             assert '${' not in metadata, 'unexpanded metadata template'
             props=tomllib.loads(metadata)
-            deps={d['modId'] for d in props['dependencies']['additionalpipes']}
-            assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader}==deps, deps
+            deps={d['modId']:d for d in props['dependencies']['additionalpipes']}
+            assert {'minecraft','buildcraftlib','buildcrafttransport','buildcraftcore','buildcraftsilicon',loader}==set(deps), deps
+            assert deps['minecraft']['versionRange'] == p[f'target.{target}.minecraft.version_range']
+            for mod in ('buildcraftlib', 'buildcrafttransport', 'buildcraftcore', 'buildcraftsilicon'):
+                assert deps[mod]['versionRange'] == '[' + p[f'target.{target}.bcce.version'] + ',)', (target, mod)
             assert props['mods'][0]['modId']=='additionalpipes'
         pack=z.read('pack.mcmeta').decode('utf-8')
         assert '${' not in pack
         pack_values = json.loads(pack)['pack']
         modern = target.startswith(('26.', '1.21.11'))
-        if modern:
+        if target.startswith('1.21.11-'):
+            assert pack_values['supported_formats'] == [75, 81], target
+            assert 'min_format' not in pack_values and 'max_format' not in pack_values, target
+        elif modern:
             assert pack_values['min_format'] == pack_values['pack_format'], 'pack min_format mismatch'
             assert pack_values['max_format'] == pack_values['pack_format'], 'pack max_format mismatch'
         for name in names:

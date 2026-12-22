@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the eight AP+BCCE targets, source layers, and loader metadata.
+"""Verify the AP+BCCE target matrix, source layers, and loader metadata.
 
 This check needs Python 3.11+ but no Minecraft/Gradle downloads.
 """
@@ -14,22 +14,25 @@ import tomllib
 
 from materialize_sources import ROOT, config, materialize
 
+# Supported BCCE 8.0.35 pairs, excluding 26.4. Kept separate from the
+# registry so a missing loader is detected rather than skipped.
+EXPECTED_LOADERS = {
+    '1.19.2': ('old', 17, ('forge',)),
+    '1.20.1': ('old', 17, ('forge', 'fabric')),
+    '1.21.1': ('1.21.X', 21, ('neoforge', 'fabric')),
+    '1.21.11': ('1.21.X', 21, ('neoforge', 'fabric')),
+    **{mc: ('26.X', 25, ('neoforge', 'fabric'))
+       for mc in ('26.1.2', '26.2', '26.3', '26.4.1')},
+}
 EXPECTED = {
-    '1.19.2-forge': ('old', 'forge', 17),
-    '1.20.1-forge': ('old', 'forge', 17),
-    '1.21.1-neoforge': ('1.21.X', 'neoforge', 21),
-    '1.21.11-neoforge': ('1.21.X', 'neoforge', 21),
-    '26.1.2-neoforge': ('26.X', 'neoforge', 25),
-    '26.2-neoforge': ('26.X', 'neoforge', 25),
-    '26.3-neoforge': ('26.X', 'neoforge', 25),
-    '26.3-fabric': ('26.X', 'fabric', 25),
+    f'{mc}-{loader}': (generation, loader, java)
+    for mc, (generation, java, loaders) in EXPECTED_LOADERS.items() for loader in loaders
 }
 
 
 def check() -> None:
     p = config()
     assert list(EXPECTED) == p['targets'].split(','), 'Unexpected target registry'
-    assert p['common.bcce.version'] == '8.0.24'
     for target, (generation, loader, java) in EXPECTED.items():
         prefix = f'target.{target}.'
         assert p[prefix+'build.generation'] == generation, target
@@ -37,11 +40,17 @@ def check() -> None:
         assert p[prefix+'source.platform'] == loader, target
         assert int(p[prefix+'java.version']) == java, target
         assert p[prefix+'deps.minecraft'] == target.split('-')[0], target
+        mc = p[prefix+'deps.minecraft']
+        assert p[prefix+'bcce.version'] == '8.0.35', target
+        if mc == '26.4.1':
+            assert p[prefix+'minecraft.version_range'] == (f'={mc}' if loader == 'fabric' else f'[{mc}]'), target
+            assert p[prefix+'source.overlay_common_root'] == 'source-overlays/26.X/26.4.1', target
+            assert p[prefix+'source.overlay_root'] == f'version-src/26.4.1-{loader}', target
+            assert prefix+'source.overlay_downport_root' not in p, target
         if loader == 'forge':
             assert p[prefix+'deps.forge']
         elif loader == 'fabric':
             assert p[prefix+'deps.fabric_loader'] and p[prefix+'deps.fabric_api']
-            assert p[prefix+'bcce.version'] == '8.0.30'
         else:
             assert p[prefix+'deps.neoforge']
         root = ROOT/'builds'/generation
@@ -50,9 +59,15 @@ def check() -> None:
         assert (root/'gradle/wrapper/gradle-wrapper.jar').is_file()
         assert (root/f'build.{loader}.gradle').is_file()
 
+    resource_parity = {}
     with tempfile.TemporaryDirectory(prefix='ap-bcce-layout-') as tmp:
         for target, (generation, loader, java) in EXPECTED.items():
             report = materialize(target, Path(tmp)/target)
+            game = p[f'target.{target}.deps.minecraft']
+            resources = {entry['path']: entry['sha256'] for entry in report['files']
+                         if entry['path'].startswith(('src/main/resources/assets/additionalpipes/',
+                                                       'src/main/resources/data/additionalpipes/'))}
+            assert resources == resource_parity.setdefault(game, resources), f'{target}: assets or recipes diverge by loader'
             layout = Path(tmp)/target/'src/main'
             java_files = {f.name for f in (layout/'java').rglob('*.java')}
             assert 'APContentRegistry.java' in java_files, target
@@ -105,7 +120,10 @@ def check() -> None:
                 assert 'net.neoforged.' not in chunk_code + wire_code, target
             elif loader == 'fabric':
                 assert 'TicketType' in chunk_code and 'ServerPlayNetworking' in wire_code, target
-                assert 'PayloadTypeRegistry.serverboundPlay()' in wire_code and 'PayloadTypeRegistry.clientboundPlay()' in wire_code, target
+                if target.startswith('26.'):
+                    assert 'PayloadTypeRegistry.serverboundPlay()' in wire_code and 'PayloadTypeRegistry.clientboundPlay()' in wire_code, target
+                elif target.startswith('1.21.'):
+                    assert 'PayloadTypeRegistry.' in wire_code, target
                 for source in (layout/'java').rglob('*.java'):
                     assert not any(line.strip().startswith(('import net.neoforged.', 'import net.minecraftforge.')) for line in source.read_text().splitlines()), (target, source)
             else:
@@ -147,15 +165,19 @@ def check() -> None:
                      'pack.data_format':'data_pack_format'}[attr]
                 pack=pack.replace('${'+key+'}',p[f'{"target."+target}.{attr}'])
             pack_values = json.loads(pack)['pack']
-            if modern:
+            if target.startswith('1.21.11-'):
+                assert pack_values['supported_formats'] == [75, 81], target
+                assert 'min_format' not in pack_values and 'max_format' not in pack_values, target
+            elif modern:
                 assert pack_values['min_format'] == pack_values['pack_format'], target
                 assert pack_values['max_format'] == pack_values['pack_format'], target
             else:
                 assert 'min_format' not in pack_values and 'max_format' not in pack_values, target
             assert report['layers'][0] == 'source-shared'
-            assert report['layers'][-1] == f'version-src/{target}'
+            prefix = f'target.{target}.'
+            assert report['layers'][-1] == p[prefix+'source.overlay_root']
             print(f'OK {target:19s} | Java {java} | {len(report["files"])} source files | {loader} metadata and dependencies')
-    print('SUCCESS: all eight Additional Pipes scaffolds have consistent source, loader and BCCE contracts')
+    print(f'SUCCESS: all {len(EXPECTED)} Additional Pipes targets have consistent source, loader and BCCE contracts')
 
 
 def main():

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "environment": "minecraft:default",
+  "function": "apce_gametest:gravity_feed_pulls_from_above",
+  "max_ticks": 350,
+  "required": true,
+  "setup_ticks": 1,
+  "structure": "apce_gametest:empty"
+}

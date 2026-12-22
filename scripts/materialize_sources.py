@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build one AP target from the shared/family/platform/target source layers.
 
-Target-specific sources take precedence over platform, family and shared source.
-Only source files below src/ are copied; this never edits the canonical layers.
+Version overlays follow the shared, family and loader layers. A downport may
+override a canonical version overlay, but does not copy its unchanged sources.
+Only files below each layer's src/ are copied.
 """
 from __future__ import annotations
 
@@ -12,6 +13,8 @@ import json
 from pathlib import Path
 import shutil
 import sys
+
+from apce_gametest_sources import adapt_gametest_java
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,8 +52,17 @@ def get_source_layers(target: str, properties: dict[str, str]):
         properties[f'source.family.{family}.root'],
         properties[f'source.platform.{loader}.root'],
         properties[f'source.family_platform.{family}.{loader}.root'],
-        properties[prefix+'source.overlay_root'],
     ]
+    base_overlay = properties.get(prefix+'source.overlay_base_root')
+    if base_overlay:
+        roots.append(base_overlay)
+    common_overlay = properties.get(prefix+'source.overlay_common_root')
+    if common_overlay:
+        roots.append(common_overlay)
+    roots.append(properties[prefix+'source.overlay_root'])
+    downport = properties.get(prefix+'source.overlay_downport_root')
+    if downport:
+        roots.append(downport)
     output = []
     for root in roots:
         layer = (ROOT/root).resolve()
@@ -99,6 +111,10 @@ def _rewrite_modern_recipe(contents: bytes, path: str) -> bytes:
 
 
 def _rewrite_modern_pack(contents: bytes) -> bytes:
+    if b'"min_format"' in contents or b'"max_format"' in contents:
+        if b'"min_format"' not in contents or b'"max_format"' not in contents:
+            raise ValueError('pack.mcmeta must provide both min_format and max_format')
+        return contents
     marker = b'"pack_format": ${pack_format},'
     if marker not in contents:
         raise ValueError('pack.mcmeta is missing its pack_format template')
@@ -108,10 +124,10 @@ def _rewrite_modern_pack(contents: bytes) -> bytes:
     )
 
 
-def _rewrite_resource(contents: bytes, *, path: str, modern: bool) -> bytes:
+def _rewrite_resource(contents: bytes, *, path: str, modern: bool, modern_pack: bool) -> bytes:
     if not modern:
         return contents
-    if path == 'src/main/resources/pack.mcmeta':
+    if modern_pack and path == 'src/main/resources/pack.mcmeta':
         return _rewrite_modern_pack(contents)
     if path.startswith('src/main/resources/data/additionalpipes/recipe/') and path.endswith('.json'):
         return _rewrite_modern_recipe(contents, path)
@@ -122,7 +138,9 @@ def materialize(target: str, output: Path) -> dict:
     properties = config()
     layers = get_source_layers(target, properties)
     minecraft = properties.get(f'target.{target}.deps.minecraft', target.split('-', 1)[0])
-    modern = tuple(map(int, minecraft.split('.'))) >= (1, 21, 11)
+    numeric_version = tuple(map(int, minecraft.split('.')))
+    modern = numeric_version >= (1, 21, 11)
+    modern_pack = numeric_version >= (26,)
     output = output.resolve()
     # Refuse to delete canonical source trees (or their parents) even if an
     # incorrect Gradle/property argument accidentally points at a source dir.
@@ -140,6 +158,8 @@ def materialize(target: str, output: Path) -> dict:
             if f.is_symlink():
                 raise ValueError(f'Symlinks cannot enter the build: {f}')
             rel = f.relative_to(layer).as_posix()
+            if rel.endswith('/gametest/TestCompat.java') and numeric_version >= (1, 21, 11):
+                continue
             if rel in selected:
                 overlays.append({'file': rel, 'replaces': selected[rel][1], 'with': name})
             selected[rel] = (f, name)
@@ -151,7 +171,8 @@ def materialize(target: str, output: Path) -> dict:
     for rel, (src, name) in sorted(selected.items()):
         target_path = output/rel
         target_path.parent.mkdir(parents=True,exist_ok=True)
-        contents = _rewrite_resource(src.read_bytes(), path=rel, modern=modern)
+        contents = _rewrite_resource(src.read_bytes(), path=rel, modern=modern, modern_pack=modern_pack)
+        contents = adapt_gametest_java(contents, rel, numeric_version)
         target_path.write_bytes(contents)
         manifest.append({'path': rel, 'source_layer': name, 'sha256': hashlib.sha256(contents).hexdigest()})
     report = {'target': target, 'layers': [name for name,_ in layers], 'files': manifest, 'overrides': overlays}

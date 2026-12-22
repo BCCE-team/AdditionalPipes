@@ -1,4 +1,4 @@
-"""Regression: all seven Minecraft targets render complete Jeweled GUI text."""
+"""Regression: all supported Minecraft targets render complete Jeweled GUI text."""
 import importlib.util
 from pathlib import Path
 import shutil
@@ -32,10 +32,10 @@ class JeweledGuiNoTruncationTests(unittest.TestCase):
                     if target == '1.19.2-forge':
                         self.assertIn('graphics.pushPose();', screen)
                         self.assertIn('font.draw(graphics, text, 0, 0, colour);', screen)
-                    elif target == '1.20.1-forge' or target == '1.21.1-neoforge':
+                    elif target.startswith(('1.20.1-', '1.21.1-')):
                         self.assertIn('graphics.pose().pushPose();', screen)
                         self.assertIn('graphics.drawString(font, text, 0, 0, colour, false);', screen)
-                    elif target == '1.21.11-neoforge':
+                    elif target.startswith('1.21.11-'):
                         self.assertIn('graphics.pose().pushMatrix();', screen)
                         self.assertIn('graphics.drawString(font, text, 0, 0, colour, false);', screen)
                     else:

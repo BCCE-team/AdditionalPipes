@@ -16,14 +16,13 @@ class BcceMavenDependencyTests(unittest.TestCase):
         self.assertEqual(values["common.bcce.repository"], "https://api.modrinth.com/maven")
         self.assertEqual(values["common.bcce.group"], "maven.modrinth")
         self.assertEqual(values["common.bcce.module"], "z3Aj5eOl")
-        version = values["common.bcce.version"]
-        self.assertEqual(version, "8.0.24")
         for target in values["targets"].split(","):
             with self.subTest(target=target):
                 minecraft, loader = target.rsplit("-", 1)
                 self.assertEqual(minecraft, values[f"target.{target}.deps.minecraft"])
                 self.assertEqual(loader, values[f"target.{target}.source.platform"])
-                target_version = values.get(f"target.{target}.bcce.version", version)
+                target_version = values[f"target.{target}.bcce.version"]
+                self.assertEqual(target_version, "8.0.35")
                 expected = f"maven.modrinth:z3Aj5eOl:{target_version}+{minecraft}+{loader}"
                 self.assertEqual(expected.split(":"), [
                     values["common.bcce.group"],
@@ -48,13 +47,14 @@ class BcceMavenDependencyTests(unittest.TestCase):
             self.assertNotIn("implementation ap.bcceCoordinates", contents)
         self.assertIn("compileOnly fg.deobf(ap.bcceCoordinates)", forge)
         self.assertIn("runtimeOnly fg.deobf(ap.bcceCoordinates)", forge)
-        self.assertIn("compileOnly ap.bcceCoordinates", neo)
-        self.assertIn("add(localBcceRuntime.name, ap.bcceCoordinates)", neo)
+        self.assertIn("compileOnly ap.bcceDependency", neo)
+        self.assertIn("add(localBcceRuntime.name, ap.bcceDependency)", neo)
 
     def test_ci_requires_no_manual_bcce_import(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertNotIn("AP_BCCE_ARCHIVE_URL", workflow)
         self.assertNotIn("import_bcce.py", workflow)
+        self.assertNotIn("stage-bcce-development.sh", workflow)
         self.assertNotIn("/tmp/bcce-build.zip", workflow)
         self.assertIn("bash ./gradlew buildAndCollect", workflow)
         self.assertNotIn("run: python scripts/stub_compile_targets.py", workflow)

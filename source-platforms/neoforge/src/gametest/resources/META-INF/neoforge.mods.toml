@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MMPL-1.0.1"
+
+[[mods]]
+modId="apce_gametest"
+version="1"
+displayName="Additional Pipes CE GameTests"
+
+[[dependencies.apce_gametest]]
+modId="additionalpipes"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

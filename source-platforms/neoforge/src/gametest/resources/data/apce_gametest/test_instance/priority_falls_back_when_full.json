@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "environment": "minecraft:default",
+  "function": "apce_gametest:priority_falls_back_when_full",
+  "max_ticks": 350,
+  "required": true,
+  "setup_ticks": 1,
+  "structure": "apce_gametest:empty"
+}

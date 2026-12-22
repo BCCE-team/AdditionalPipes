@@ -21,7 +21,7 @@ class CiBuildFixes(unittest.TestCase):
                     destination = Path(directory) / target
                     MATERIALIZER.materialize(target, destination)
                     source = (destination / SCREEN).read_text(encoding='utf-8')
-                    if target == '1.21.11-neoforge':
+                    if target.startswith('1.21.11-'):
                         self.assertIn('import net.minecraft.client.input.MouseButtonEvent;', source)
                         self.assertIn('boolean mouseClicked(MouseButtonEvent event, boolean doubleClick)', source)
                         self.assertIn('clickOriginalPanel(event.x(), event.y(), event.button())', source)

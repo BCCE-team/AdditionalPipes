@@ -14,7 +14,7 @@ _spec.loader.exec_module(materializer)
 
 
 class JeweledPipeTests(unittest.TestCase):
-    def test_all_seven_targets_materialize_real_pipe_and_gui(self):
+    def test_all_targets_materialize_real_pipe_and_gui(self):
         with tempfile.TemporaryDirectory() as tmp:
             for target in materializer.config()['targets'].split(','):
                 with self.subTest(target=target):
@@ -31,7 +31,7 @@ class JeweledPipeTests(unittest.TestCase):
                     registry = (java / 'platform/APContentRegistry.java').read_text()
                     entry = (java / 'AdditionalPipes.java').read_text()
                     self.assertIn('JEWELED = "pipe_items_jeweled"', pipe)
-                    if target == '1.21.11-neoforge' or target.startswith('26.'):
+                    if target.startswith('1.21.11-') or target.startswith('26.'):
                         self.assertIn('import net.minecraft.resources.Identifier;', pipe)
                         self.assertIn('import net.minecraft.resources.Identifier;', logic)
                         self.assertIn('Identifier typeId()', logic)
@@ -77,7 +77,7 @@ class JeweledPipeTests(unittest.TestCase):
                     self.assertEqual(names['gui.additionalpipes.jeweled.match'], 'Match:')
                     self.assertEqual(names['gui.additionalpipes.jeweled.nbt'], 'Tag')
                     self.assertEqual(names['gui.additionalpipes.jeweled.metadata'], 'Meta')
-                    self.assertIn('isSameItemSameTags', matcher) if target in ('1.19.2-forge', '1.20.1-forge') else self.assertIn('isSameItemSameComponents', matcher)
+                    self.assertIn('isSameItemSameTags', matcher) if target.startswith(('1.19.2-', '1.20.1-')) else self.assertIn('isSameItemSameComponents', matcher)
                     if target.startswith('26.'):
                         self.assertIn('GuiGraphicsExtractor', screen)
                     elif target == '1.19.2-forge':

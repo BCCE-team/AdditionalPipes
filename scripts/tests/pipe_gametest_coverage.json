@@ -1,0 +1,19 @@
+{
+  "pipe_items_teleport": "teleport_items_deliver_only_to_matching_receiver",
+  "pipe_fluids_teleport": "teleport_fluids_reach_remote_tank",
+  "pipe_power_teleport": "teleport_mj_powers_remote_receiver",
+  "pipe_fe_teleport": "teleport_fe_powers_remote_receiver",
+  "pipe_items_jeweled": "jeweled_routes_matching_items",
+  "pipe_items_distribution": "distribution_honors_quotas",
+  "pipe_items_addition": "addition_prefers_matching_inventory",
+  "pipe_items_priority": "priority_falls_back_when_full",
+  "pipe_items_adv_wood": "advanced_wood_extracts_only_matching_items",
+  "pipe_items_gravity_feed": "gravity_feed_pulls_from_above",
+  "pipe_items_closed": "closed_pipe_buffers_incoming_items",
+  "pipe_items_switch": "switch_stops_and_resumes_items",
+  "pipe_power_switch": "switch_stops_and_resumes_mj",
+  "pipe_fe_switch": "switch_stops_and_resumes_fe",
+  "pipe_fluids_switch": "switch_stops_and_resumes_fluids",
+  "pipe_fluids_water_pump": "water_pump_requires_source_water",
+  "pipe_fluids_obsidian": "obsidian_pipe_drains_and_returns_bucket"
+}

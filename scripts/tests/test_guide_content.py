@@ -91,9 +91,9 @@ class GuideContentTests(unittest.TestCase):
         self.assertIn('gravityFeedPipeTicksPerPull', language['guide.additionalpipes.entry.pipe.items_gravity_feed.body'])
         self.assertIn('waterPumpWaterPerTick', language['guide.additionalpipes.entry.pipe.fluids_water_pump.body'])
 
-    def test_all_eight_targets_ship_the_guide_and_use_deferred_registration(self):
+    def test_all_targets_ship_the_guide_and_use_deferred_registration(self):
         targets = MATERIALIZER.config()['targets'].split(',')
-        self.assertEqual(len(targets), 8)
+        self.assertEqual(len(targets), 15)
         java_path = 'src/main/java/buildcraft/additionalpipes/guide/APGuide.java'
         language_path = 'src/main/resources/assets/additionalpipes/lang/en_us.json'
         with tempfile.TemporaryDirectory(prefix='ap-guide-layers-') as tmp:

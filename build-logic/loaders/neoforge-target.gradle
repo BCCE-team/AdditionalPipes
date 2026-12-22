@@ -2,13 +2,40 @@
 apply from: new File(rootProject.file('../..').canonicalFile, 'build-logic/common-target.gradle')
 def ap = project.ext.apTarget
 
+// NeoForge 1.21.1 scans annotations; newer targets use Minecraft test registries.
+// Keep the suite opt-in via runGameTestServer; its classes and resources are not
+// part of Additional Pipes' main or published source JAR.
+def legacyGameTests = ap.minecraftVersion == '1.21.1'
+def gameTestSources = sourceSets.maybeCreate('gameTest')
+def gameTestRunDir = layout.buildDirectory.dir('apce-gametest/run')
+def gameTestReport = layout.buildDirectory.file('reports/apce-gametest/neoforge.xml')
+gameTestSources.java.setSrcDirs([new File(ap.outputRoot, 'src/gametest/java')])
+gameTestSources.resources.setSrcDirs([new File(ap.outputRoot, 'src/gametest/resources')])
+gameTestSources.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+
 neoForge {
-    version = ap.required('deps.neoforge')
+    if (legacyGameTests) version = ap.required('deps.neoforge')
+    else enable { version = ap.required('deps.neoforge'); disableRecompilation = true }
+    addModdingDependenciesTo(gameTestSources)
 
     runs {
         client {
             client()
             gameDirectory = new File(ap.repo, "run/${ap.generation}/${ap.target}")
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            jvmArgument '-Xmx1G'
+            sourceSet = gameTestSources
+            // Load the packaged AP mod and the separate test mod from this run's mods directory.
+            loadedMods.set([] as Set)
+            gameDirectory = gameTestRunDir
+            if (legacyGameTests) {
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'apce_gametest'
+                systemProperty 'apce.gametest.report', gameTestReport.get().asFile.absolutePath
+            } else {
+                programArguments.addAll('--tests', 'apce_gametest:*', '--report', gameTestReport.get().asFile.absolutePath)
+            }
         }
         server {
             server()
@@ -38,8 +65,46 @@ localBcceRuntime.canBeResolved = false
 configurations.runtimeClasspath.extendsFrom(localBcceRuntime)
 
 dependencies {
-    compileOnly ap.bcceCoordinates
-    add(localBcceRuntime.name, ap.bcceCoordinates)
+    compileOnly ap.bcceDependency
+    add(localBcceRuntime.name, ap.bcceDependency)
+    add('gameTestRuntimeOnly', ap.bcceDependency)
+}
+
+def gameTestJar = tasks.register('apceNeoGameTestJar', Jar) {
+    archiveFileName = 'apce-gametest.jar'
+    destinationDirectory = layout.buildDirectory.dir('apce-gametest')
+    from(gameTestSources.output)
+    if (legacyGameTests) exclude 'data/*/test_instance/*.json'
+}
+def productionJar = tasks.named('jar', Jar)
+def stageGameTestMods = tasks.register('stageApceNeoGameTestMods', Sync) {
+    from(productionJar, gameTestJar)
+    into(gameTestRunDir.map { it.dir('mods') })
+}
+def reportVerifier = new File(ap.repo, 'scripts/verify_gametest_report.py')
+def python = providers.gradleProperty('pythonExecutable').orElse(providers.environmentVariable('PYTHON'))
+    .getOrElse(System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? 'python' : 'python3')
+tasks.named('runGameTestServer') {
+    timeout = java.time.Duration.ofMinutes(5)
+    dependsOn stageGameTestMods
+    doFirst {
+        def report = gameTestReport.get().asFile
+        if (report.exists() && !report.delete()) throw new GradleException("Cannot clear GameTest report: ${report}")
+        report.parentFile.mkdirs()
+    }
+    doLast {
+        def expected = new File(ap.outputRoot, 'src/gametest/resources/data/apce_gametest/test_instance')
+        def validation = providers.exec {
+            commandLine python, reportVerifier.absolutePath, gameTestReport.get().asFile.absolutePath,
+                        '--instances', expected.absolutePath,
+                        '--loader', legacyGameTests ? 'neoforge-legacy' : 'neoforge'
+            ignoreExitValue = true
+        }
+        if (validation.result.get().exitValue != 0) {
+            throw new GradleException(validation.standardError.asText.get().strip())
+        }
+        logger.lifecycle(validation.standardOutput.asText.get().strip())
+    }
 }
 
 tasks.register('buildAndCollect') {

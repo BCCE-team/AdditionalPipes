@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "environment": "minecraft:default",
+  "function": "apce_gametest:water_pump_requires_source_water",
+  "max_ticks": 120,
+  "required": true,
+  "setup_ticks": 1,
+  "structure": "apce_gametest:empty"
+}

@@ -42,6 +42,37 @@ target.1.19.2-forge.source.overlay_root=version-src/1.19.2-forge
             self.assertEqual(len(report['overrides']),4)
             self.assertEqual((root/'source-shared/src/main/java/sample/Demo.java').read_text(),'base')
 
+    def test_common_overlay_is_below_target_and_downport_is_last(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('base', 'family', 'loader', 'pair', 'common-tip', 'latest', 'downport'):
+                source = root / name / 'src/main/java/sample/Demo.java'
+                source.parent.mkdir(parents=True)
+                source.write_text(name)
+            settings = {
+                'targets': '26.4-neoforge,26.4.1-neoforge',
+                'common.source.shared_root': 'base',
+                'source.family.26.X.root': 'family',
+                'source.platform.neoforge.root': 'loader',
+                'source.family_platform.26.X.neoforge.root': 'pair',
+            }
+            for target in settings['targets'].split(','):
+                prefix = f'target.{target}.'
+                settings.update({prefix + key: value for key, value in {
+                    'source.family': '26.X',
+                    'source.platform': 'neoforge',
+                    'source.overlay_common_root': 'common-tip',
+                    'source.overlay_root': 'latest',
+                }.items()})
+            settings['target.26.4-neoforge.source.overlay_downport_root'] = 'downport'
+            with patch.object(module, 'ROOT', root), patch.object(module, 'config', return_value=settings):
+                for target, expected in [('26.4-neoforge', 'downport'), ('26.4.1-neoforge', 'latest')]:
+                    output = root / 'effective' / target
+                    report = module.materialize(target, output)
+                    self.assertEqual((output / 'src/main/java/sample/Demo.java').read_text(), expected)
+                    self.assertEqual(report['layers'][4], 'common-tip')
+                    self.assertEqual(report['layers'][-1], expected)
+
     def test_dimension_access_for_each_target(self):
         modern = {'1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge'}
         targets = (

@@ -47,9 +47,15 @@ def sourceLayerPaths = [
     required('source.shared_root'),
     configuration.getProperty("source.family.${family}.root"),
     configuration.getProperty("source.platform.${loader}.root"),
-    configuration.getProperty("source.family_platform.${family}.${loader}.root"),
-    required('source.overlay_root')
+    configuration.getProperty("source.family_platform.${family}.${loader}.root")
 ]
+def baseOverlayLayer = getProperty('source.overlay_base_root')
+if (baseOverlayLayer) sourceLayerPaths.add(baseOverlayLayer)
+def commonOverlayLayer = getProperty('source.overlay_common_root')
+if (commonOverlayLayer) sourceLayerPaths.add(commonOverlayLayer)
+sourceLayerPaths.add(required('source.overlay_root'))
+def downportLayer = getProperty('source.overlay_downport_root')
+if (downportLayer) sourceLayerPaths.add(downportLayer)
 if (sourceLayerPaths.any { it == null || it.trim().isEmpty() }) {
     throw new GradleException("Incomplete Additional Pipes source layers for ${target}")
 }
@@ -62,10 +68,22 @@ def bcceRepositoryUrl = required('bcce.repository')
 def bcceGroup = required('bcce.group')
 def bcceModule = required('bcce.module')
 def bcceVersion = required('bcce.version')
-// Modrinth publishes BCCE as 8.0.24+<minecraft>+<loader>, not the
-// synthetic 8.0.24-<minecraft>-<loader> version used by the old local importer.
 def bccePublicationVersion = "${bcceVersion}+${minecraftVersion}+${loader}"
 def bcceCoordinates = "${bcceGroup}:${bcceModule}:${bccePublicationVersion}"
+def bcceJarName = "BuildCraft-Community-Edition-${bccePublicationVersion}.jar"
+def explicitBcceJar = providers.gradleProperty('bcceJar').orNull
+def bcceJarDirectory = providers.gradleProperty('bcceJarsDir')
+    .orElse(providers.environmentVariable('BCCE_JARS_DIR')).orNull
+def resolveRepositoryFile = { String path ->
+    def file = new File(path)
+    file.isAbsolute() ? file.canonicalFile : new File(repositoryRoot, path).canonicalFile
+}
+def localBcceJar = explicitBcceJar ? resolveRepositoryFile(explicitBcceJar) :
+    (bcceJarDirectory ? new File(resolveRepositoryFile(bcceJarDirectory), bcceJarName) : null)
+if (explicitBcceJar && !localBcceJar.isFile()) {
+    throw new GradleException("Missing BCCE jar: ${localBcceJar}")
+}
+def bcceDependency = localBcceJar?.isFile() ? files(localBcceJar) : bcceCoordinates
 
 version = "${modVersion}+${target.replace('-', '+')}"
 group = required('mod.group')
@@ -89,7 +107,8 @@ def prepare = tasks.register('prepareEffectiveSource', Exec) {
     workingDir repositoryRoot
     environment 'PYTHONDONTWRITEBYTECODE', '1'
     inputs.files(sourceLayers)
-    inputs.files(configFile, targetsFile, selectorFile, materializeScript)
+    inputs.files(configFile, targetsFile, selectorFile, materializeScript,
+        new File(repositoryRoot, 'scripts/apce_gametest_sources.py'))
     outputs.dir(outputRootProvider)
     commandLine pythonExecutable, materializeScript.absolutePath, target, '--output', outputRoot.absolutePath
 }
@@ -147,9 +166,7 @@ sourceSets {
     }
 }
 
-// BCCE is resolved by Gradle from its public Maven repository. No local
-// import step or checked-in JAR is required; resolution failures remain normal
-// Gradle dependency errors (with repository, group and version diagnostics).
+// BCCE resolves from its public Maven repository unless a development jar is supplied.
 tasks.withType(JavaCompile).configureEach {
     dependsOn prepare
     options.encoding = 'UTF-8'
@@ -220,6 +237,8 @@ project.ext.apTarget = [
     bcceRepositoryUrl: bcceRepositoryUrl,
     bcceGroup: bcceGroup,
     bcceCoordinates: bcceCoordinates,
+    bcceDependency: bcceDependency,
+    bcceLocalJar: localBcceJar?.isFile() ? localBcceJar : null,
     bcceVersion: bcceVersion,
     jarFolder: jarFolder
 ]

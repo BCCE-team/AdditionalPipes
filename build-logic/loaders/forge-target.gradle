@@ -1,9 +1,21 @@
+import java.nio.file.Files
+
 /* Legacy Forge adapter for the old family (1.19.2 / 1.20.1). */
 apply from: new File(rootProject.file('../..').canonicalFile, 'build-logic/common-target.gradle')
 def ap = project.ext.apTarget
 
 def mcVersion = ap.minecraftVersion
 def forgeVersion = ap.required('deps.forge')
+def gameTestReport = layout.buildDirectory.file('reports/apce-gametest/forge.xml')
+def reportVerifier = new File(ap.repo, 'scripts/verify_gametest_report.py')
+def instances = new File(ap.repo, 'source-platforms/neoforge/src/gametest/resources/data/apce_gametest/test_instance')
+def python = providers.gradleProperty('pythonExecutable').orElse(providers.environmentVariable('PYTHON'))
+    .getOrElse(System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? 'python' : 'python3')
+def gameTestSource = sourceSets.maybeCreate('gameTest')
+gameTestSource.java.setSrcDirs([new File(ap.outputRoot, 'src/gametest/java')])
+gameTestSource.resources.setSrcDirs([new File(ap.outputRoot, 'src/gametest/resources')])
+gameTestSource.compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+gameTestSource.runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
 
 minecraft {
     mappings channel: 'official', version: mcVersion
@@ -20,6 +32,19 @@ minecraft {
         client {}
         server {
             args '--nogui'
+        }
+        gameTestServer {
+            workingDirectory new File(ap.repo, "run-gametest/${ap.generation}/${ap.target}")
+            property 'forge.enabledGameTestNamespaces', 'apce_gametest'
+            property 'apce.gametest.report', gameTestReport.get().asFile.absolutePath
+            // Published BCCE Forge mixin refmaps use the SRG namespace.
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', layout.buildDirectory.file('createSrgToMcp/output.srg').get().asFile.absolutePath
+            mods {
+                additionalpipes {
+                    source gameTestSource
+                }
+            }
         }
     }
 }
@@ -51,4 +76,26 @@ tasks.register('buildAndCollect') {
     group = 'build'
     description = "Build Additional Pipes ${ap.target} into ${ap.jarFolder}"
     dependsOn tasks.named('build')
+}
+
+// Prevent stale successful reports from surviving a failed invocation.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn gameTestSource.classesTaskName, 'createSrgToMcp'
+    timeout = java.time.Duration.ofMinutes(5)
+    doFirst {
+        def report = gameTestReport.get().asFile
+        Files.deleteIfExists(report.toPath())
+        report.parentFile.mkdirs()
+    }
+    doLast {
+        def validation = providers.exec {
+            commandLine python, reportVerifier.absolutePath, gameTestReport.get().asFile.absolutePath,
+                        '--loader', 'forge', '--instances', instances.absolutePath
+            ignoreExitValue = true
+        }
+        if (validation.result.get().exitValue != 0) {
+            throw new GradleException(validation.standardError.asText.get().strip())
+        }
+        logger.lifecycle(validation.standardOutput.asText.get().strip())
+    }
 }

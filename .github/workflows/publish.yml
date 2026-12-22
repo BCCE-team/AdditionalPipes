@@ -28,6 +28,7 @@ jobs:
     outputs:
       version_type: ${{ steps.version_type.outputs.type }}
       localizations_sha: ${{ steps.localizations.outputs.sha }}
+      targets: ${{ steps.release_targets.outputs.targets }}
     steps:
       - name: Checkout tagged Additional Pipes sources
         uses: actions/checkout@v4
@@ -64,6 +65,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
 
       - name: Validate release tag and publication targets
+        id: release_targets
         shell: bash
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -74,12 +76,13 @@ jobs:
             echo "::error::Release tag '$RELEASE_TAG' must match common.mod.version '$expected'."
             exit 1
           fi
-          expected_targets='1.19.2-forge,1.20.1-forge,1.21.1-neoforge,1.21.11-neoforge,26.1.2-neoforge,26.2-neoforge,26.3-neoforge,26.3-fabric'
+          expected_targets='1.19.2-forge,1.20.1-forge,1.20.1-fabric,1.21.1-neoforge,1.21.1-fabric,1.21.11-neoforge,1.21.11-fabric,26.1.2-neoforge,26.1.2-fabric,26.2-neoforge,26.2-fabric,26.3-neoforge,26.3-fabric,26.4.1-neoforge,26.4.1-fabric'
           actual_targets="$(sed -n 's/^targets=//p' build-config/targets.properties | tr -d '\r')"
           if [[ "$actual_targets" != "$expected_targets" ]]; then
             echo "::error::Update publish.yml to match build-config/targets.properties: $actual_targets"
             exit 1
           fi
+          echo "targets=$actual_targets" >> "$GITHUB_OUTPUT"
           archive="$(sed -n 's/^common\.mod\.archive_name=//p' build-config/common.properties | tr -d '\r')"
           if [[ "$archive" != 'AdditionalPipes-BCCE' ]]; then
             echo "::error::Publication JAR naming must match common.mod.archive_name, got '$archive'."
@@ -137,13 +140,13 @@ jobs:
         include:
           - generation: old
             java: '17'
-            targets: '1.19.2-forge,1.20.1-forge'
+            targets: '1.19.2-forge,1.20.1-forge,1.20.1-fabric'
           - generation: 1.21.X
-            java: '21'
-            targets: '1.21.1-neoforge,1.21.11-neoforge'
+            java: '25'
+            targets: '1.21.1-neoforge,1.21.1-fabric,1.21.11-neoforge,1.21.11-fabric'
           - generation: 26.X
             java: '25'
-            targets: '26.1.2-neoforge,26.2-neoforge,26.3-neoforge,26.3-fabric'
+            targets: '26.1.2-neoforge,26.1.2-fabric,26.2-neoforge,26.2-fabric,26.3-neoforge,26.3-fabric,26.4.1-neoforge,26.4.1-fabric'
     steps:
       - name: Checkout tagged Additional Pipes sources
         uses: actions/checkout@v4
@@ -169,6 +172,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Add Java 21 Minecraft toolchain
+        if: matrix.generation == '1.21.X'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
       - name: Build all targets in the generation
         working-directory: builds/${{ matrix.generation }}
         run: bash ./gradlew --no-daemon --console=plain buildAndCollect
@@ -211,7 +222,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish eight targets sequentially
+    name: Publish all targets sequentially
     needs: [metadata, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -235,13 +246,16 @@ jobs:
           name: additional-pipes-release-26.X
           path: release
 
-      - name: Verify complete eight-target release before publishing
+      - name: Verify complete release before publishing
         shell: bash
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          TARGETS: ${{ needs.metadata.outputs.targets }}
         run: |
           set -euo pipefail
-          for target in 1.19.2-forge 1.20.1-forge 1.21.1-neoforge 1.21.11-neoforge 26.1.2-neoforge 26.2-neoforge 26.3-neoforge 26.3-fabric; do
+          IFS=',' read -ra targets <<< "$TARGETS"
+          (( ${#targets[@]} > 0 ))
+          for target in "${targets[@]}"; do
             minecraft="${target%-*}"
             loader="${target##*-}"
             jar="release/AdditionalPipes-BCCE-${RELEASE_TAG}+${minecraft}+${loader}.jar"
@@ -277,7 +291,7 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 1.20.1
+      - name: Wait 1 minute before 1.20.1 Forge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 1.20.1 Forge
@@ -306,7 +320,36 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 1.21.1
+      - name: Wait 1 minute before 1.20.1 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 1.20.1 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+1.20.1+fabric.jar
+          name: ${{ github.event.release.tag_name }}+1.20.1+fabric
+          version: ${{ github.event.release.tag_name }}+1.20.1+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 1.20.1
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 1.21.1 NeoForge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 1.21.1 NeoForge
@@ -335,7 +378,36 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 1.21.11
+      - name: Wait 1 minute before 1.21.1 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 1.21.1 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+1.21.1+fabric.jar
+          name: ${{ github.event.release.tag_name }}+1.21.1+fabric
+          version: ${{ github.event.release.tag_name }}+1.21.1+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 1.21.1
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 1.21.11 NeoForge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 1.21.11 NeoForge
@@ -364,7 +436,36 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 26.1.2
+      - name: Wait 1 minute before 1.21.11 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 1.21.11 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+1.21.11+fabric.jar
+          name: ${{ github.event.release.tag_name }}+1.21.11+fabric
+          version: ${{ github.event.release.tag_name }}+1.21.11+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 1.21.11
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.1.2 NeoForge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 26.1.2 NeoForge
@@ -393,7 +494,36 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 26.2
+      - name: Wait 1 minute before 26.1.2 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 26.1.2 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+26.1.2+fabric.jar
+          name: ${{ github.event.release.tag_name }}+26.1.2+fabric
+          version: ${{ github.event.release.tag_name }}+26.1.2+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 26.1.2
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.2 NeoForge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 26.2 NeoForge
@@ -422,7 +552,36 @@ jobs:
           github-tag: ${{ github.event.release.tag_name }}
           github-changelog: ''
 
-      - name: Wait 1 minute before 26.3
+      - name: Wait 1 minute before 26.2 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 26.2 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+26.2+fabric.jar
+          name: ${{ github.event.release.tag_name }}+26.2+fabric
+          version: ${{ github.event.release.tag_name }}+26.2+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 26.2
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.3 NeoForge
         run: sleep "$PUBLISH_DELAY_SECONDS"
 
       - name: Publish 26.3 NeoForge
@@ -463,6 +622,64 @@ jobs:
           version-type: ${{ needs.metadata.outputs.version_type }}
           loaders: fabric
           game-versions: 26.3
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.4.1 NeoForge
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 26.4.1 NeoForge
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+26.4.1+neoforge.jar
+          name: ${{ github.event.release.tag_name }}+26.4.1+neoforge
+          version: ${{ github.event.release.tag_name }}+26.4.1+neoforge
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: neoforge
+          game-versions: 26.4.1
+          game-version-filter: none
+          environment: client | server
+
+          modrinth-id: ${{ env.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          modrinth-changelog: ${{ github.event.release.body }}
+          modrinth-dependencies: ${{ env.MODRINTH_DEPENDENCIES }}
+
+          curseforge-id: ${{ env.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          curseforge-changelog: ${{ github.event.release.body }}
+          curseforge-dependencies: ${{ env.CURSEFORGE_DEPENDENCIES }}
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-tag: ${{ github.event.release.tag_name }}
+          github-changelog: ''
+
+      - name: Wait 1 minute before 26.4.1 Fabric
+        run: sleep "$PUBLISH_DELAY_SECONDS"
+
+      - name: Publish 26.4.1 Fabric
+        uses: Kira-NT/mc-publish@v3
+        with:
+          files: release/AdditionalPipes-BCCE-${{ github.event.release.tag_name }}+26.4.1+fabric.jar
+          name: ${{ github.event.release.tag_name }}+26.4.1+fabric
+          version: ${{ github.event.release.tag_name }}+26.4.1+fabric
+          version-type: ${{ needs.metadata.outputs.version_type }}
+          loaders: fabric
+          game-versions: 26.4.1
           game-version-filter: none
           environment: client | server
 

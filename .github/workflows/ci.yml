@@ -20,10 +20,11 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate eight platform source layouts
+    name: Validate platform source layouts
     runs-on: ubuntu-latest
     outputs:
       localizations_sha: ${{ steps.localizations.outputs.sha }}
+      gametest_matrix: ${{ steps.gametest_matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - name: Checkout Additional Pipes localizations (separate repository)
@@ -40,6 +41,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Generate the GameTest matrix from configured Minecraft targets
+        id: gametest_matrix
+        shell: bash
+        run: echo "matrix=$(python3 scripts/gametest_matrix.py)" >> "$GITHUB_OUTPUT"
       - name: Check canonical targets, mod metadata and source layout
         run: python scripts/validate_targets.py
       - uses: actions/setup-java@v4
@@ -63,7 +68,7 @@ jobs:
           - generation: old
             java: '17'
           - generation: 1.21.X
-            java: '21'
+            java: '25'
           - generation: 26.X
             java: '25'
     runs-on: ubuntu-latest
@@ -83,6 +88,14 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+      - name: Add Java 21 Minecraft toolchain
+        if: matrix.generation == '1.21.X'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
       - name: Build family with its own wrapper and Stonecutter
         run: bash ./gradlew buildAndCollect
         working-directory: builds/${{ matrix.generation }}
@@ -92,11 +105,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case '${{ matrix.generation }}' in
-            old) targets=(1.19.2-forge 1.20.1-forge) ;;
-            1.21.X) targets=(1.21.1-neoforge 1.21.11-neoforge) ;;
-            26.X) targets=(26.1.2-neoforge 26.2-neoforge 26.3-neoforge 26.3-fabric) ;;
-          esac
+          mapfile -t targets < <(python3 scripts/list_targets.py --generation '${{ matrix.generation }}')
+          (( ${#targets[@]} > 0 ))
           version=$(sed -n 's/^common.mod.version=//p' build-config/common.properties | tr -d '\r')
           archive=$(sed -n 's/^common.mod.archive_name=//p' build-config/common.properties | tr -d '\r')
           test -n "$version" && test -n "$archive"
@@ -115,3 +125,59 @@ jobs:
           name: additional-pipes-${{ matrix.generation }}
           path: build/*/AdditionalPipes-BCCE-*.jar
           if-no-files-found: error
+
+  game-tests:
+    name: GameTests / ${{ matrix.target }}
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.validate.outputs.gametest_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout the verified localization revision
+        uses: actions/checkout@v4
+        with:
+          repository: BCCE-team/Localizations
+          ref: ${{ needs.validate.outputs.localizations_sha }}
+          path: build/external/localizations
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.daemon }}
+      - name: Add Java 21 Minecraft toolchain
+        if: matrix.generation == '1.21.X'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run APCE native GameTests
+        shell: bash
+        env:
+          AP_TARGET: ${{ matrix.target }}
+          AP_GENERATION: ${{ matrix.generation }}
+          BCCE_LOCALIZATIONS_DIR: ${{ github.workspace }}/build/external/localizations
+        run: |
+          set -euo pipefail
+          mkdir -p build/gametest-logs
+          (cd "builds/$AP_GENERATION" && bash ./gradlew --no-daemon --console=plain --stacktrace \
+            ":$AP_TARGET:runGameTestServer") 2>&1 | tee "build/gametest-logs/$AP_TARGET.log"
+      - name: Save server and JUnit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apce-gametest-${{ matrix.target }}
+          if-no-files-found: warn
+          path: |
+            build/gametest-logs/${{ matrix.target }}.log
+            builds/${{ matrix.generation }}/versions/${{ matrix.target }}/build/reports/apce-gametest/*.xml
+            builds/${{ matrix.generation }}/versions/${{ matrix.target }}/build/apce-gametest/run/logs/latest.log
+            run-gametest/${{ matrix.generation }}/${{ matrix.target }}/logs/latest.log

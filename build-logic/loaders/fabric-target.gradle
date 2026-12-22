@@ -1,7 +1,7 @@
-/* Fabric 26.3 uses unobfuscated Minecraft: no mappings or remapJar. */
+/* Fabric adapter: <= 1.21.11 uses Mojang mappings, 26.X is unobfuscated. */
 apply from: new File(rootProject.file('../..').canonicalFile, 'build-logic/common-target.gradle')
 def ap = project.ext.apTarget
-if (ap.target != '26.3-fabric') throw new GradleException("Unsupported Fabric target: ${ap.target}")
+def remapping = ap.generation != '26.X'
 
 repositories {
     maven { name = 'FabricMC'; url = 'https://maven.fabricmc.net/' }
@@ -10,49 +10,145 @@ repositories {
         url = uri(ap.bcceRepositoryUrl)
         content { includeGroup(ap.bcceGroup) }
     }
-    // The pinned Fabric binary is available on GitHub Releases. No manual import.
-    ivy {
-        name = 'BCCE Fabric GitHub releases'
-        url = uri('https://github.com/BCCE-team/BuildCraft/releases/download')
-        patternLayout { artifact('[revision]/[artifact]-[revision]+26.3+fabric.[ext]') }
-        metadataSources { artifact() }
-        content { includeModule('bcce.github', 'BuildCraft-Community-Edition') }
+    maven {
+        name = 'CurseMaven'
+        url = 'https://cursemaven.com/'
+        content { includeModule('curse.maven', 'forge-config-api-port-547434') }
     }
     mavenCentral()
+}
+
+def loomRunDir = { String side ->
+    def directory = new File(ap.repo, "run/${ap.generation}/${ap.target}/${side}")
+    if (ap.generation != 'old') return directory.absolutePath
+    project.projectDir.toPath().relativize(directory.toPath()).toString().replace(File.separator, '/')
 }
 
 loom {
     runs {
         client {
             client()
-            runDir = new File(ap.repo, "run/${ap.generation}/${ap.target}/client").absolutePath
-            jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
+            runDir = loomRunDir('client')
+            if (!remapping) jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
         }
         server {
             server()
-            runDir = new File(ap.repo, "run/${ap.generation}/${ap.target}/server").absolutePath
-            jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
-            programArguments.add('--nogui')
+            runDir = loomRunDir('server')
+            if (!remapping) jvmArguments.add('--sun-misc-unsafe-memory-access=allow')
+            if (ap.generation == 'old') programArg '--nogui'
+            else programArguments.add('--nogui')
         }
     }
 }
 
-def overrideJar = providers.gradleProperty('bcceJar').orNull
-// A local development build can be passed explicitly. Neither dependency is bundled.
-def localJar = overrideJar ? new File(overrideJar) : null
-if (localJar != null && !localJar.isAbsolute()) localJar = new File(ap.repo, overrideJar)
-def bcce = overrideJar ? files(localJar.canonicalFile) :
-    (providers.gradleProperty('bcceFromModrinth').map { it.toBoolean() }.getOrElse(false) ?
-        ap.bcceCoordinates : "bcce.github:BuildCraft-Community-Edition:${ap.bcceVersion}")
-if (overrideJar && !bcce.singleFile.isFile()) throw new GradleException("Missing BCCE Fabric jar: ${bcce.singleFile}")
+def modImpl = remapping ? 'modImplementation' : 'implementation'
 dependencies {
     minecraft "com.mojang:minecraft:${ap.minecraftVersion}"
-    implementation "net.fabricmc:fabric-loader:${ap.required('deps.fabric_loader')}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${ap.required('deps.fabric_api')}"
-    implementation "teamreborn:energy:${ap.required('deps.energy')}"
-    compileOnly bcce
-    runtimeOnly bcce
+    if (remapping) mappings loom.officialMojangMappings()
+    add(modImpl, "net.fabricmc:fabric-loader:${ap.required('deps.fabric_loader')}")
+    add(modImpl, "net.fabricmc.fabric-api:fabric-api:${ap.required('deps.fabric_api')}")
+    add(modImpl, "teamreborn:energy:${ap.required('deps.energy')}")
+    add(remapping ? 'modCompileOnly' : 'compileOnly', ap.bcceDependency)
+    add(remapping ? 'modRuntimeOnly' : 'runtimeOnly', ap.bcceDependency)
+    if (ap.target == '1.21.1-fabric') {
+        add(remapping ? 'modRuntimeOnly' : 'runtimeOnly', ap.required('deps.forge_config_api_port'))
+    }
+    compileOnly 'javax.annotation:javax.annotation-api:1.3.2'
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+}
+
+// Keep the test mod off the production classpath. Loom 1.8 on 1.20.1
+// predates configureTests, so define the equivalent native server run there.
+def gameTestReport = layout.buildDirectory.file('reports/apce-gametest/fabric.xml')
+def gameTestDirectory = layout.buildDirectory.dir('apce-gametest/run').get().asFile
+def legacyReportNames = ap.minecraftVersion in ['1.20.1', '1.21.1']
+if (ap.minecraftVersion == '1.20.1') {
+    sourceSets.create('gametest') {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    loom {
+        mods {
+            additionalpipes { sourceSet sourceSets.main }
+            apce_gametest { sourceSet sourceSets.gametest }
+        }
+        runs {
+            gameTest {
+                server()
+                source sourceSets.gametest
+                runDir = project.projectDir.toPath().relativize(gameTestDirectory.toPath()).toString().replace(File.separator, '/')
+                vmArg '-Dfabric-api.gametest'
+                vmArg("-Dfabric-api.gametest.report-file=${gameTestReport.get().asFile.absolutePath}")
+            }
+        }
+    }
+} else {
+    fabricApi {
+        configureTests {
+            createSourceSet = true
+            modId = 'apce_gametest'
+            enableGameTests = true
+            enableClientGameTests = false
+            eula = true
+        }
+    }
+}
+sourceSets.gametest.java.setSrcDirs([new File(ap.outputRoot, 'src/gametest/java')])
+sourceSets.gametest.resources.setSrcDirs([new File(ap.outputRoot, 'src/gametest/resources')])
+sourceSets.gametest.runtimeClasspath += configurations.runtimeClasspath
+sourceSets.gametest.compileClasspath += sourceSets.main.compileClasspath
+
+def reportVerifier = new File(ap.repo, 'scripts/verify_gametest_report.py')
+def instances = new File(ap.repo, 'source-platforms/neoforge/src/gametest/resources/data/apce_gametest/test_instance')
+def python = providers.gradleProperty('pythonExecutable').orElse(providers.environmentVariable('PYTHON'))
+    .getOrElse(System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows') ? 'python' : 'python3')
+tasks.named('runGameTest') {
+    dependsOn tasks.named(sourceSets.gametest.classesTaskName)
+    timeout = java.time.Duration.ofMinutes(5)
+    maxHeapSize = '1G'
+    systemProperty 'fabric-api.gametest.report-file', gameTestReport.get().asFile.absolutePath
+    doFirst {
+        def output = gameTestReport.get().asFile
+        if (output.exists() && !output.delete()) throw new GradleException("Cannot clear GameTest report: ${output}")
+        output.parentFile.mkdirs()
+        if (ap.minecraftVersion == '1.20.1') {
+            gameTestDirectory.mkdirs()
+            new File(gameTestDirectory, 'eula.txt').text = 'eula=true\n'
+        }
+    }
+    doLast {
+        def validation = providers.exec {
+            commandLine python, reportVerifier.absolutePath, gameTestReport.get().asFile.absolutePath,
+                        '--loader', legacyReportNames ? 'fabric-legacy' : 'fabric', '--instances', instances.absolutePath
+            ignoreExitValue = true
+        }
+        if (validation.result.get().exitValue != 0) {
+            throw new GradleException(validation.standardError.asText.get().strip())
+        }
+        logger.lifecycle(validation.standardOutput.asText.get().strip())
+    }
+}
+tasks.register('runGameTestServer') {
+    group = 'verification'
+    description = 'Run the native Additional Pipes CE Fabric GameTests'
+    dependsOn tasks.named('runGameTest')
+}
+
+if (remapping) {
+    def minecraftLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(ap.javaVersion)
+    }
+    tasks.withType(JavaExec).configureEach {
+        if (name in ['runClient', 'runServer', 'runGameTest']) javaLauncher.set(minecraftLauncher)
+    }
+    tasks.named('jar', Jar) {
+        archiveClassifier.set('dev')
+        destinationDirectory.set(layout.buildDirectory.dir('libs'))
+    }
+    tasks.named('remapJar') {
+        archiveClassifier.set('')
+        destinationDirectory.set(ap.jarFolder)
+    }
 }
 
 def verifyFabricIsolation = tasks.register('verifyFabricIsolation') {

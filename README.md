@@ -22,20 +22,51 @@ Some original features are still being ported and may not yet be available.
 
 ## Supported versions
 
-The following Minecraft versions and mod loaders are targeted:
+The source tree targets 15 version/loader pairs from the BCCE 8.0.35 build matrix:
 
-- Minecraft 1.19.2 — Forge
-- Minecraft 1.20.1 — Forge
-- Minecraft 1.21.1 — NeoForge
-- Minecraft 1.21.11 — NeoForge
-- Minecraft 26.1.2 — NeoForge
-- Minecraft 26.2 — NeoForge
-- Minecraft 26.3 — NeoForge
-- Minecraft 26.3 — Fabric
+| Minecraft | Loaders | BuildCraft dependency |
+| --- | --- | --- |
+| 1.19.2 | Forge | 8.0.35 or later |
+| 1.20.1 | Forge, Fabric | 8.0.35 or later |
+| 1.21.1, 1.21.11 | NeoForge, Fabric | 8.0.35 or later |
+| 26.1.2, 26.2, 26.3 | NeoForge, Fabric | 8.0.35 or later |
+| 26.4.1 | NeoForge, Fabric | 8.0.35 or later |
 
-Support for individual versions and features is being developed progressively.
+Minecraft 26.4 is no longer a target; 26.4.1 stays supported. Install only the matching APCE and BCCE JARs for your Minecraft version and loader.
 
-**BuildCraft Community Edition is required to run this addon.**
+### Building
+
+Use JDK 17 for the old generation, JDK 25 for the 1.21.X and 26.X Gradle daemons,
+and a JDK 21 toolchain for the 1.21.X Minecraft targets. From the repository
+root, `bash build-all.sh` (or `.\build-all.ps1` on Windows) builds the
+configured targets into `build/<minecraft>/`. Pre-26.X Fabric builds are remapped
+to the production namespace; 26.X builds use unobfuscated Minecraft.
+
+Gradle resolves published BCCE 8.0.35 artifacts from Modrinth Maven.
+For local NeoForge/Fabric development, set `BCCE_JARS_DIR` or pass
+`-PbcceJar=/absolute/path/to/BuildCraft.jar` for one target. The addon
+does not bundle BCCE.
+
+### Native pipe GameTests
+
+CI derives one `runGameTestServer` job per build target from the canonical
+registry. It runs the same 20 required scenarios (one per pipe plus three
+infrastructure checks), and uploads the server log and JUnit XML even if a run
+fails. Tests use actual worlds, inventories, fluid containers, redstone and
+energy endpoints. The report verifier rejects missing, duplicate, skipped or
+failed cases. Test mods and structures stay out of production JARs.
+
+Use the wrapper for the target's build generation, for example:
+
+```bash
+cd builds/26.X
+./gradlew :26.4.1-neoforge:runGameTestServer
+```
+
+With the published BCCE 8.0.35 Fabric JAR, Minecraft 1.20.1 currently fails the
+four tank-based fluid scenarios: the BCCE Tank does not publish its native fluid
+handler to Fabric's sided fluid storage lookup. The CI job reports this failure
+rather than skipping those scenarios.
 
 ## License
 
